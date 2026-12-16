@@ -1,14 +1,68 @@
+
+# Environment and secrets
 .env
+.env.*
+!.env.example
+.envrc
+
+# Qwen and local configuration
 .qwen/
+
+# Python virtual environments
 .venv/
+venv/
+env/
+ENV/
+
+# Python cache and bytecode
 __pycache__/
-*.pyc
+*.py[codz]
+*$py.class
+*.so
+
+# Testing and coverage
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.pyre/
+.pytype/
+.hypothesis/
 .coverage
+.coverage.*
 htmlcov/
+.tox/
+.nox/
+.nosetests.xml
+coverage.xml
+
+# Distribution and packaging
+build/
 dist/
 *.egg-info/
+.eggs/
+wheels/
+pip-wheel-metadata/
+.installed.cfg
+
+# IDE and OS
 .DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Local databases and logs
+*.sqlite3
+*.sqlite3-journal
+*.log
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Redis persistence
+*.rdb
+*.aof
+
+# Temporary files
 uv.lock.bak
+tempCodeRunnerFile.py
