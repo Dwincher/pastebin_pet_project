@@ -1,54 +1,37 @@
 # Pastebin Backend
 
-A portfolio-grade Pastebin-like REST backend: authenticated users create text/code
-pastes with expiration policies and visibility levels, share them by short
-unguessable links, and get eventually-consistent view statistics powered by an
-event-driven analytics pipeline.
+Backend REST API, аналогичный Pastebin, разработанный в качестве портфолио-проекта: зарегистрированные пользователи могут создавать текстовые и кодовые заметки (pastes) с настраиваемым сроком действия и уровнем доступа, делиться ими с помощью коротких непредсказуемых ссылок и получать статистику просмотров с eventual consistency через событийный аналитический конвейер.
 
-Built as a **modular monolith** with a background worker, a transactional outbox,
-and a strong emphasis on correctness, security, and testability.
+Проект построен как **модульный монолит (modular monolith)** с фоновой службой (worker), транзакционным Outbox и особым вниманием к корректности работы, безопасности и тестируемости.
 
-## Features
+## Возможности
 
-- **Pastes**: create, read, update, delete; title, content (≤ 512 KiB), language slug.
-- **Expiration policies**: 10 minutes, 1 hour, 1 day, 1 week, never — enforced at
-  read time in SQL, so expired pastes are inaccessible even before physical cleanup.
-- **Visibility**: `public` (listed), `unlisted` (link-only), `private` (owner-only).
-- **Auth**: registration and login with Argon2id password hashing and JWT (HS256,
-  30-minute access tokens); ownership-based authorization.
-- **Sharing**: 8-character random base62 public ids, uniqueness enforced by the
-  database with collision retry.
-- **Listing & search**: paginated public feed and per-user listing with title search.
-- **Caching**: Redis cache-aside for public/unlisted reads with TTL strictly capped
-  by paste lifetime and post-commit invalidation; every cache hit is re-authorized
-  against PostgreSQL (current visibility + expiry), so a stale entry can never
-  bypass access rules; private pastes are never cached.
-- **Rate limiting**: Redis fixed-window limits (Lua-atomic) on registration, login,
-  paste creation, reads, and writes (PATCH/DELETE); fail-open on Redis outage.
-- **Events**: transactional outbox → Kafka (`paste.created/updated/deleted`),
-  best-effort view events (`paste.viewed`), idempotent analytics consumer with
-  event-schema validation, dead-letter queue and backoff redelivery, daily
-  aggregates and `/stats` endpoint.
-- **Operations**: structured JSON logs with request ids, health checks for every
-  container, graceful shutdown, Docker Compose one-command startup, Alembic
-  migrations, GitHub Actions CI.
+- **Pastes**: создание, чтение, обновление и удаление заметок; заголовок, содержимое (≤ 512 KiB), идентификатор языка программирования.
+- **Срок действия**: 10 минут, 1 час, 1 день, 1 неделя или бессрочно. Проверка срока действия выполняется при чтении на уровне SQL, поэтому просроченные заметки недоступны даже до их физического удаления.
+- **Уровни доступа**: `public` (публичная заметка, доступна в общем списке), `unlisted` (доступна только по ссылке), `private` (доступна только владельцу).
+- **Аутентификация**: регистрация и вход с хешированием паролей через Argon2id и JWT (HS256, срок действия access token — 30 минут); авторизация на основе владения заметками.
+- **Общий доступ**: случайные публичные идентификаторы длиной 8 символов в системе счисления base62; уникальность обеспечивается ограничением базы данных и повторной генерацией при коллизии.
+- **Списки и поиск**: постраничная выдача публичных заметок и список заметок пользователя с поиском по заголовку.
+- **Кэширование**: стратегия cache-aside на Redis для чтения заметок с уровнями доступа `public` и `unlisted`; TTL строго ограничивается оставшимся сроком действия заметки, после фиксации изменений в БД выполняется инвалидация кэша. При каждом попадании в кэш права доступа повторно проверяются через PostgreSQL (актуальный уровень доступа и срок действия), поэтому устаревшая запись кэша не может обойти правила авторизации. Заметки `private` не кэшируются.
+- **Ограничение частоты запросов (Rate limiting)**: атомарные лимиты по фиксированным временным окнам в Redis (Lua-скрипты) для регистрации, входа, создания заметок, чтения и изменения данных (PATCH/DELETE). При недоступности Redis используется fail-open.
+- **События**: транзакционный Outbox → Kafka (`paste.created/updated/deleted`), публикация событий просмотров (`paste.viewed`) по принципу best-effort, идемпотентный аналитический consumer с проверкой схем событий, очередью недоставленных сообщений (DLQ) и повторной доставкой с задержкой, ежедневная агрегация статистики и endpoint `/stats`.
+- **Эксплуатация**: структурированные JSON-логи с идентификаторами запросов, health checks для каждого контейнера, корректное завершение работы, запуск всех компонентов одной командой через Docker Compose, миграции Alembic и CI на GitHub Actions.
 
-## Technology stack
+## Технологический стек
 
-| Layer | Technology |
-|-------|------------|
+| Уровень | Технологии |
+|---|---|
 | API | Python 3.12, FastAPI, Pydantic v2, uvicorn |
-| Persistence | PostgreSQL 17, SQLAlchemy 2.0 (async, asyncpg), Alembic |
-| Cache / limits | Redis 7 (redis-py asyncio, Lua scripting) |
-| Events | Apache Kafka 3.9 (KRaft, no ZooKeeper), aiokafka |
-| Auth | Argon2id (argon2-cffi), JWT (PyJWT, HS256) |
-| Quality | pytest + pytest-asyncio + httpx, Ruff, mypy (strict), GitHub Actions |
-| Packaging | uv, multi-stage Docker image (non-root), Docker Compose |
+| Хранение данных | PostgreSQL 17, SQLAlchemy 2.0 (async, asyncpg), Alembic |
+| Кэширование и ограничения запросов | Redis 7 (redis-py asyncio, Lua scripting) |
+| События | Apache Kafka 3.9 (KRaft, без ZooKeeper), aiokafka |
+| Аутентификация | Argon2id (argon2-cffi), JWT (PyJWT, HS256) |
+| Качество кода | pytest + pytest-asyncio + httpx, Ruff, mypy (strict), GitHub Actions |
+| Сборка и упаковка | uv, многоэтапная сборка Docker-образа (non-root), Docker Compose |
 
-## Architecture
+## Архитектура
 
-Two processes from one image; PostgreSQL is the single source of truth. Redis and
-Kafka hold derived, rebuildable state — the API keeps serving even when they are down.
+Из одного Docker-образа запускаются два процесса; PostgreSQL является единственным источником достоверных данных. Redis и Kafka хранят производные данные, которые можно восстановить. API продолжает обслуживать запросы даже при недоступности этих компонентов.
 
 ```mermaid
 flowchart LR
@@ -60,31 +43,19 @@ flowchart LR
     W --> K
 ```
 
-Inside each process: `router → service (business rules + transaction boundaries) →
-repository → SQLAlchemy models`. Cross-cutting concerns (config, security, errors,
-middleware, rate limiting) live in `core/`.
+Внутри каждого процесса используется следующая структура: `router → service (бизнес-правила и границы транзакций) → repository → SQLAlchemy models`. Сквозные механизмы (конфигурация, безопасность, обработка ошибок, middleware и ограничение частоты запросов) находятся в `core/`.
 
-- CRUD mutations write an **outbox row in the same transaction** as the paste change
-  (no dual-write problem). The worker publishes pending rows with `acks=all` and
-  marks them published — at-least-once delivery.
-- The analytics consumer deduplicates by `event_id` (`processed_events` table) and
-  commits Kafka offsets **after** the database transaction — exactly-once *effect*
-  over at-least-once *delivery*.
-- View events are published best-effort after the response: high-volume, low-value
-  data does not justify a database write per read.
+- Операции CRUD записывают событие в **Outbox в рамках той же транзакции**, что и изменение заметки. Это исключает проблему двойной записи (dual-write problem). Worker публикует ожидающие события с `acks=all` и отмечает их как опубликованные. Гарантия доставки — at-least-once.
+- Аналитический consumer устраняет дубликаты по `event_id` с помощью таблицы `processed_events` и подтверждает Kafka offsets **только после завершения транзакции базы данных**. Таким образом достигается exactly-once effect при at-least-once delivery.
+- События просмотров публикуются по принципу best-effort после отправки ответа клиенту: эти данные имеют большой объём и относительно низкую ценность, поэтому запись каждого просмотра в базу данных не оправдана.
 
-### Why PostgreSQL, Redis, and Kafka?
+### Почему PostgreSQL, Redis и Kafka?
 
-- **PostgreSQL** — durable source of truth: pastes, users, outbox, dedupe state,
-  analytics. Constraints (UNIQUE, CHECK, FK) enforce invariants even against bugs.
-- **Redis** — two justified use cases: cache-aside reads (content served without the
-  large DB transfer; a lightweight indexed access check keeps authorization
-  authoritative) and atomic fixed-window rate limiting. Both fail open on outage.
-- **Kafka** — decouples slow analytics from fast CRUD, buffers events during worker
-  downtime, and gives per-paste ordering via message keys. It is never on the
-  synchronous request path.
+- **PostgreSQL** — надёжный источник достоверных данных: заметки, пользователи, Outbox, состояние дедупликации и аналитика. Ограничения `UNIQUE`, `CHECK` и `FK` обеспечивают соблюдение инвариантов даже при наличии ошибок в коде.
+- **Redis** — используется для двух обоснованных задач: cache-aside при чтении (содержимое заметок отдаётся без передачи больших объёмов данных из БД; лёгкая индексированная проверка доступа позволяет сохранить PostgreSQL источником истины для авторизации) и атомарного ограничения частоты запросов по фиксированным временным окнам. При недоступности Redis обе функции работают по принципу fail-open.
+- **Kafka** — отделяет медленную аналитику от быстрых CRUD-операций, буферизует события во время недоступности worker и обеспечивает порядок сообщений для каждой заметки благодаря ключам сообщений. Kafka никогда не находится на синхронном пути обработки HTTP-запроса.
 
-## Database schema
+## Схема базы данных
 
 ```mermaid
 erDiagram
@@ -128,16 +99,15 @@ erDiagram
     }
 ```
 
-Migrations: `0001` users + pastes, `0002` ownership NOT NULL, `0003` outbox +
-dedupe + analytics. All reversible (`alembic downgrade base` works).
+Миграции: `0001` — пользователи и заметки, `0002` — `ownership NOT NULL`, `0003` — Outbox, дедупликация и аналитика. Все миграции обратимы (`alembic downgrade base` работает).
 
-## Quickstart
+## Быстрый запуск
 
-Prerequisites: Docker (with Compose v2) and [uv](https://docs.astral.sh/uv/).
+Требования: Docker (с Compose v2) и [uv](https://docs.astral.sh/uv/).
 
 ```bash
 git clone <your-fork-url> pastebin && cd pastebin
-cp .env.example .env            # then edit JWT_SECRET (openssl rand -hex 32)
+cp .env.example .env            # затем настройте JWT_SECRET (openssl rand -hex 32)
 
 docker compose up -d --build    # postgres, redis, kafka, api, worker
 docker compose run --rm api alembic upgrade head
@@ -146,12 +116,12 @@ curl http://localhost:8000/api/v1/health
 # {"status":"ok","checks":{"postgres":"ok","redis":"ok"},"degraded":false}
 ```
 
-Interactive OpenAPI docs: <http://localhost:8000/docs>.
+Интерактивная документация OpenAPI доступна по адресу: <http://localhost:8000/docs>.
 
-### API examples
+### Примеры работы с API
 
 ```bash
-# Register and log in
+# Регистрация и вход
 curl -s -X POST http://localhost:8000/api/v1/auth/register \
   -H 'Content-Type: application/json' \
   -d '{"email":"alice@example.com","password":"correct-horse-battery"}'
@@ -161,130 +131,114 @@ TOKEN=$(curl -s -X POST http://localhost:8000/api/v1/auth/login \
   -d '{"email":"alice@example.com","password":"correct-horse-battery"}' \
   | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
 
-# Create a paste (defaults: unlisted, expires in 1 week)
+# Создание заметки (по умолчанию: unlisted, срок действия — 1 неделя)
 curl -s -X POST http://localhost:8000/api/v1/pastes \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"title":"nginx config","content":"server { listen 80; }","language":"nginx","visibility":"public","expires_in":"1h"}'
 # 201 + Location: /api/v1/pastes/aB3xK9Qz
 
-# Read (anyone), update/delete (owner only)
+# Чтение (доступно всем), обновление и удаление (только владельцу)
 curl -s http://localhost:8000/api/v1/pastes/aB3xK9Qz
 curl -s -X PATCH http://localhost:8000/api/v1/pastes/aB3xK9Qz \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"content":"server { listen 8080; }"}'
 curl -s -X DELETE http://localhost:8000/api/v1/pastes/aB3xK9Qz \
-  -H "Authorization: Bearer $TOKEN" -o /dev/null -w '%{http_code}\n'   # 204
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -o /dev/null -w '%{http_code}\n'   # 204
 
-# Listings, search, analytics
+# Списки, поиск и аналитика
 curl -s 'http://localhost:8000/api/v1/pastes?page=1&page_size=20'
 curl -s 'http://localhost:8000/api/v1/users/me/pastes?q=nginx' -H "Authorization: Bearer $TOKEN"
 curl -s http://localhost:8000/api/v1/stats
 ```
 
-Errors use a uniform envelope:
+Ошибки возвращаются в едином формате:
 
 ```json
 {"error": {"code": "paste_not_found", "message": "Paste not found.", "details": null}}
 ```
 
-Access rules: unreadable paste → `404` (existence of private pastes is never
-disclosed); readable but not owned → `403` on writes; expired → `404` for everyone.
+Правила доступа: заметка, которую пользователь не может прочитать, возвращает `404` (существование приватных заметок не раскрывается); заметка доступна для чтения, но не принадлежит пользователю — при попытке изменения возвращается `403`; просроченная заметка возвращает `404` для всех пользователей.
 
-## Configuration
+## Конфигурация
 
-All configuration is environment-driven (pydantic-settings); see `.env.example`.
+Все параметры конфигурации задаются через переменные окружения (pydantic-settings). См. `.env.example`.
 
-| Variable | Default | Purpose |
-|----------|---------|---------|
-| `DATABASE_URL` | `postgresql+asyncpg://pastebin:pastebin@localhost:5432/pastebin` | Async PostgreSQL DSN |
-| `REDIS_URL` | `redis://localhost:6379/0` | Cache + rate limits |
-| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:29092` | Event broker |
-| `JWT_SECRET` | — (**required**, ≥ 32 chars) | HS256 signing key; app refuses to start without it |
-| `JWT_TTL_SECONDS` | `1800` | Access token lifetime |
+| Переменная | Значение по умолчанию | Назначение |
+|---|---|---|
+| `DATABASE_URL` | `postgresql+asyncpg://pastebin:pastebin@localhost:5432/pastebin` | DSN для асинхронного подключения к PostgreSQL |
+| `REDIS_URL` | `redis://localhost:6379/0` | Кэширование и ограничение частоты запросов |
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:29092` | Брокер событий |
+| `JWT_SECRET` | — (**обязательная**, ≥ 32 символов) | Ключ подписи HS256; приложение не запускается без него |
+| `JWT_TTL_SECONDS` | `1800` | Время жизни access token |
 | `LOG_LEVEL` | `INFO` | DEBUG/INFO/WARNING/ERROR/CRITICAL |
-| `CACHE_TTL_SECONDS` | `300` | Max cache lifetime (capped by paste expiry) |
-| `CACHE_TTL_JITTER_SECONDS` | `30` | Random TTL jitter |
-| `BODY_MAX_BYTES` | `1048576` | Request body cap (also for chunked uploads) |
-| `POSTGRES_USER/PASSWORD/DB` | `pastebin` | Compose-only DB initialization |
+| `CACHE_TTL_SECONDS` | `300` | Максимальное время жизни кэша (ограничивается сроком действия заметки) |
+| `CACHE_TTL_JITTER_SECONDS` | `30` | Случайное смещение TTL |
+| `BODY_MAX_BYTES` | `1048576` | Максимальный размер тела запроса (включая chunked uploads) |
+| `POSTGRES_USER/PASSWORD/DB` | `pastebin` | Параметры инициализации БД в Docker Compose |
 
-No secrets are committed; `.env` is git-ignored. The example secret is for local
-development only — generate your own for anything else.
+Секреты не включаются в Git; `.env` добавлен в `.gitignore`. Пример секрета предназначен только для локальной разработки — для любых других сценариев сгенерируйте собственный.
 
-## Testing
+## Тестирование
 
 ```bash
-docker compose up -d postgres redis kafka   # test infrastructure
+docker compose up -d postgres redis kafka   # инфраструктура для тестов
 uv sync
-uv run pytest                               # 130 tests; creates pastebin_test, runs real migrations
-uv run pytest --cov --cov-fail-under=85     # coverage gate (currently ~95%)
+uv run pytest                               # 130 тестов; создаёт pastebin_test и выполняет реальные миграции
+uv run pytest --cov --cov-fail-under=85     # проверка покрытия (сейчас около 95%)
 uv run ruff check . && uv run ruff format --check .
-uv run mypy                                 # strict
+uv run mypy                                 # строгая проверка типов
 ```
 
-- API tests drive the real ASGI app via httpx against real PostgreSQL/Redis;
-  Kafka is replaced by a capturing fake at the DI seam.
-- Worker tests cover the publisher (failure → rows stay pending → recovery),
-  idempotent processing (duplicate delivery counts once), poison → DLQ,
-  offset commit ordering, and maintenance cleanup.
-- Two integration tests run against a **real Kafka broker** (auto-skipped when
-  unreachable): outbox → broker publication and duplicate view delivery.
-- CI (GitHub Actions) runs lint, strict typing, migrations up/down/up from a
-  scratch database, the full suite with coverage gate, and a Docker build.
+- API-тесты запускают реальное ASGI-приложение через httpx с использованием настоящих PostgreSQL и Redis. Kafka заменяется тестовой реализацией, перехватывающей события на уровне DI.
+- Тесты worker проверяют publisher (ошибка → записи остаются ожидающими публикации → восстановление), идемпотентную обработку (повторная доставка учитывается один раз), обработку некорректных сообщений через DLQ, порядок подтверждения offsets и обслуживание данных.
+- Два интеграционных теста выполняются с **настоящим Kafka-брокером** (автоматически пропускаются, если брокер недоступен): публикация Outbox → брокер и повторная доставка дублирующихся событий просмотров.
+- CI (GitHub Actions) выполняет lint, строгую проверку типов, миграции up/down/up на чистой базе данных, полный набор тестов с проверкой покрытия и сборку Docker-образа.
 
-## Project structure
+## Структура проекта
 
-```
+```text
 src/pastebin/
-├── main.py            # app factory, lifespan, middleware
-├── worker.py          # outbox publisher + consumer + maintenance loops
-├── core/              # config, security, errors, middleware, rate limit, logging
-├── db/                # engine/session factory, declarative base
-├── users/             # auth: router, service, repository, models, deps
+├── main.py            # фабрика приложения, lifespan, middleware
+├── worker.py          # публикация Outbox + consumer + циклы обслуживания
+├── core/              # конфигурация, безопасность, ошибки, middleware, rate limit, логирование
+├── db/                # фабрика engine/session, декларативная база
+├── users/             # аутентификация: router, service, repository, models, deps
 ├── pastes/            # CRUD: router, service, repository, models, cache, access
-├── outbox/            # outbox model, repository, publisher loop
-├── events/            # versioned event schemas, topics, producer
-└── analytics/         # idempotent consumer, daily stats, maintenance, /stats
-alembic/               # migrations (0001–0003)
-tests/                 # unit / api / worker (+ real-broker integration)
-docs/                  # architecture, database, api, data-flow, ADRs, learning notes
+├── outbox/            # модель Outbox, repository, цикл публикации
+├── events/            # версионируемые схемы событий, topics, producer
+└── analytics/         # идемпотентный consumer, ежедневная статистика, обслуживание, /stats
+alembic/               # миграции (0001–0003)
+tests/                 # unit / api / worker (+ интеграционные тесты с реальным брокером)
+docs/                  # архитектура, база данных, API, потоки данных, ADR, заметки по изучению
 ```
 
-## Documentation
+## Документация
 
-- [docs/architecture.md](docs/architecture.md) — layers, modules, dependency rules
-- [docs/database.md](docs/database.md) — schema, indexes, transaction decisions
-- [docs/api.md](docs/api.md) — endpoint contract, access matrix, rate limits
-- [docs/data-flow.md](docs/data-flow.md) — request and event lifecycles, failure modes
-- [docs/kafka-explained.md](docs/kafka-explained.md) — event pipeline walkthrough (Russian)
+- [docs/architecture.md](docs/architecture.md) — слои приложения, модули и правила зависимостей
+- [docs/database.md](docs/database.md) — схема БД, индексы и решения по транзакциям
+- [docs/api.md](docs/api.md) — контракт API, матрица доступа и ограничения частоты запросов
+- [docs/data-flow.md](docs/data-flow.md) — жизненный цикл запросов и событий, сценарии сбоев
+- [docs/kafka-explained.md](docs/kafka-explained.md) — объяснение событийного конвейера (на русском)
 - [docs/decisions/](docs/decisions/) — 10 Architecture Decision Records
-- [docs/interview-preparation.md](docs/interview-preparation.md) — 120 implementation-specific Q&A (Russian)
+- [docs/interview-preparation.md](docs/interview-preparation.md) — 120 вопросов и ответов по реализации проекта (на русском)
 
-## Known limitations
+## Известные ограничения
 
-- Single Kafka broker (RF=1): broker loss loses unprocessed in-topic events;
-  CRUD events remain recoverable from the outbox. Production would use RF=3.
-- Access-only JWT: no refresh tokens or server-side revocation (30-minute window).
-- Cached responses may show a stale `view_count` for up to the cache TTL; the
-  database value converges within seconds.
-- Cached content/metadata can be stale for up to the TTL (≤ 300 s) due to the
-  repopulation race; confidentiality is unaffected — every cache hit is
-  re-authorized against the database (visibility, deletion, expiry).
-- Each cache hit costs one lightweight indexed SELECT (access re-check); the cache
-  saves the content transfer, not the round-trip itself.
-- Offset pagination (fine at this scale; keyset is future work).
-- Rate-limit identity is the direct client IP — behind a reverse proxy, configure
-  trusted forwarded headers first.
-- Registration reveals email existence (409) — mitigated by rate limiting; email
-  verification is future work.
-- The outbox publisher holds a DB transaction during network I/O (batch ≤ 100,
-  5 s timeout) — acceptable here, claim-protocol is future work.
+- Один Kafka-брокер (RF=1): потеря брокера приводит к потере необработанных событий, находящихся в топиках; CRUD-события можно восстановить из Outbox. В production следует использовать RF=3.
+- JWT только с access token: refresh token и серверная возможность отзыва токенов отсутствуют (окно действия — 30 минут).
+- Кэшированные ответы могут содержать устаревший `view_count` в течение TTL кэша; значение в базе данных синхронизируется в течение нескольких секунд.
+- Кэшированное содержимое и метаданные могут быть устаревшими в течение TTL (≤ 300 секунд) из-за гонки при повторном заполнении кэша. Конфиденциальность при этом не нарушается: при каждом попадании в кэш права доступа повторно проверяются через базу данных (visibility, удаление, срок действия).
+- Каждое попадание в кэш требует одного лёгкого индексированного `SELECT` для повторной проверки доступа. Кэш экономит передачу содержимого, но не устраняет сам запрос к БД.
+- Используется offset pagination (для текущего масштаба достаточно; keyset pagination может быть добавлена в будущем).
+- Для идентификации при rate limiting используется непосредственный IP-адрес клиента. При работе за reverse proxy сначала необходимо настроить доверенные forwarded headers.
+- Регистрация раскрывает факт существования email (409). Риск снижается ограничением частоты запросов; подтверждение email может быть добавлено в будущем.
+- Outbox publisher удерживает транзакцию БД во время сетевого взаимодействия (пакет ≤ 100 записей, timeout 5 секунд). Для данного проекта это приемлемо; claim-протокол может быть реализован в будущем.
 
-## Future improvements
+## Возможные улучшения
 
-Refresh tokens + denylist, paste password protection, anonymous pastes, keyset
-pagination, trigram search, Prometheus metrics, delayed double-delete, optimistic
-locking on PATCH, isolated test broker, load testing.
+Refresh tokens и denylist, защита заметок паролем, анонимные заметки, keyset pagination, поиск с использованием trigram, метрики Prometheus, delayed double-delete, оптимистичная блокировка при PATCH, изолированный тестовый брокер, нагрузочное тестирование.
 
-## License
+## Лицензия
 
 [MIT](LICENSE)
